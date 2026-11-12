@@ -340,7 +340,9 @@ Function Install-Uninstall() {
 }
 
 function Find-Oldest {
-    # From installed products of the same type, find multiples of the same architecture and return all but the latest version 
+    # From installed products of the same type, find multiples of the same architecture and return all but the latest version.
+    # NOTE: returns $null, a single object, or an array depending on how many old versions exist - callers must
+    # iterate over the result (foreach) rather than adding it to a collection as a single item.
     [CmdletBinding()]
     param(
         [Parameter(Mandatory=$true)]
@@ -349,7 +351,7 @@ function Find-Oldest {
             $Architecture
     )
 
-    $MatchingArch = $($ItemArray | Where-object {$_.architecture -eq $Architecture} | Sort-Object -Descending -Property 'Version')
+    $MatchingArch = @($ItemArray | Where-object {$_.architecture -eq $Architecture} | Sort-Object -Descending -Property 'Version')
 
     if ($MatchingArch.count -gt 1) {return $MatchingArch[1..($MatchingArch.count -1)]
     } else {return $null}
@@ -446,10 +448,9 @@ $Requested = [pscustomobject]@{
     SpecificVersion = $env:InputSpecificVersion
     RemoveEOLVersions = $env:InputRemoveEOLVersions     # Further processed below
 }
-
 <################################################################### Hard-coded values for local testing outside of Datto RMM ###########################################
 $Requested = [pscustomobject]@{
-    Procedure = 'Upgrade to channel' # Uninstall channel | Uninstall specific version | Update | Install
+    Procedure = 'Audit EOL dates' # Uninstall channel | Uninstall specific version | Update | Install
     Product = 'Standalone runtime'
     Channel = '10.0'
     Architecture = 'win-x64' #x64 and x86'
@@ -586,15 +587,21 @@ if ($Requested.Procedure -eq 'Install') {
 
         # Loop through product types to check for multiples of each product
         foreach ($ProductType in $DotnetProductNames) {
-            $Entries = $InstalledDotnetInstances.Where({($_.NameObject.FriendlyName -eq $ProductType.FriendlyName)})
+            $Entries = @($InstalledDotnetInstances | Where-Object {($_.NameObject.FriendlyName -eq $ProductType.FriendlyName)})
 
-            # Found multiples, but they are potentially different architectures
-            if ($Entries.count -gt 1) {
+            # Found multiples, but they are potentially different channels and/or architectures
+            if ($Entries.Count -gt 1) {
 
-                # Accrue a list of candidates for removal
-                foreach ($Architecture in 'win-x64','win-x86','') {
-                    $Removals = Find-Oldest -ItemArray $Entries -Architecture $Architecture
-                    if ($Removals) {$EntriesToRemove.Add($Removals) | Out-Null}
+                # Channels are meant to coexist (e.g. 8.0.x and 10.0.x runtimes), so only compare versions within the same channel
+                foreach ($ChannelGroup in ($Entries | Group-Object -Property {$_.Channel.ToString()})) {
+
+                    # Accrue a list of candidates for removal
+                    foreach ($Architecture in 'win-x64','win-x86','') {
+                        $Removals = Find-Oldest -ItemArray $ChannelGroup.Group -Architecture $Architecture
+
+                        # Find-Oldest can return nothing, one object, or an array - add each one individually
+                        foreach ($Removal in $Removals) {$EntriesToRemove.Add($Removal) | Out-Null}
+                    }
                 }
             }
         }
@@ -648,11 +655,15 @@ if ($Requested.Procedure -eq 'Install') {
 
         foreach ($arch in $Requested.Architecture) {
             $MatchingEntries = $null
+
+            # Exact version match - a regex/partial match would let e.g. 10.0.1 also match 10.0.11 and 10.0.12
             $MatchingEntries = $InstalledDotnetInstances | where-object { `
                                                                 ($_.NameObject.FriendlyName -eq $Requested.Product.FriendlyName) -and `
-                                                                ($_.version -match $Requested.SpecificVersion) -and `
+                                                                ($_.version.ToString() -eq $Requested.SpecificVersion.Trim()) -and `
                                                                 ($_.architecture -eq $arch)}
-            if ($MatchingEntries) {$EntriesToRemove.Add($MatchingEntries) | Out-Null}
+
+            # Add each match individually so the list never contains nested arrays
+            foreach ($Match in $MatchingEntries) {$EntriesToRemove.Add($Match) | Out-Null}
         }
 
         # Remove everything that was found
