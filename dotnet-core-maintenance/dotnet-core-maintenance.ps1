@@ -187,6 +187,7 @@ Function Find-DownloadURL() {
 
     # Fetch the release feed for info on available downloads
     try {
+        [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
         $FeedContent = (Invoke-webrequest $ReleaseFeedURL -UseBasicParsing).'content'
     } catch {
         write-host "There was a problem loading release feed URL '$ReleaseFeedURL'."
@@ -279,6 +280,7 @@ Function Get-Installer() {
 
         # Download and save the file to our $SavePath
         try {
+            [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
             Invoke-WebRequest $NewInstaller.URL -OutFile "$SavePath\$($NewInstaller.FileName)" -UseBasicParsing
         } catch {
             write-host "There was a problem downloading '$($NewInstaller.FileName)'."

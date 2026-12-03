@@ -1,4 +1,7 @@
-﻿# Registry locations to check for installed software
+﻿# Invoke-WebRequest without the progress bar
+$ProgressPreference = 'SilentlyContinue'
+
+# Registry locations to check for installed software
 $Global:X64_REGISTRY_LOCATION = 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\'
 $Global:X86_REGISTRY_LOCATION = 'HKLM:\Software\Wow6432Node\Microsoft\Windows\CurrentVersion\Uninstall\'
 
@@ -17,12 +20,12 @@ $Global:INSTALLED_JAVA_DISPLAY_NAME = "^Java.+(Development)?.*\d+(Update)?.+\d+"
 # Where to save downloaded files
 $Global:SavePath = "$($ENV:SystemDrive)\Temp"
 
-# Runtime preferences - these must be configured in the Datto component config
-$RequestedAction = $env:Action              # Selection - Update/Install/Uninstall
-$RequestedVersion = $env:Version            # Selection - 8/11/17/21/22/25/26
-$RequestedArchitecture = $env:Architecture  # Selection - x64/x86/x64 and x86
-$RequestedEdition = $env:Edition            # Selection - jdk/jre
-$RequestedRemoveJava = $env:RemoveJava      # Boolean - $true/$false
+# Runtime preferences - these must be configured as combo boxes in the Datto component config
+$RequestedAction        = $env:Action           # Update/Install/Uninstall
+$RequestedVersion       = $env:Version          # 8/11/17/21/22
+$RequestedArchitecture  = $env:Architecture     # x64/x86/x64 & x86
+$RequestedEdition       = $env:Edition          # jdk/jre
+$RequestedRemoveJava    = $env:RemoveJava       # $true/$false (Boolean/checkbox)
 
 Function Find-InstalledSoftware() {
     #Return installed instances of the search string on this PC
@@ -114,6 +117,7 @@ Function Uninstall-Software() {
 
     if ($null -eq $InstalledSoftware) {
         write-host 'No action needed.'
+        return $false
     } else {
         $UninstallFailure = $false
         foreach ($Instance in $InstalledSoftware) {
@@ -127,11 +131,10 @@ Function Uninstall-Software() {
             }
         }
 
+        $null = Find-InstalledSoftware $name
+
         return $UninstallFailure
     }
-
-    # Get installed version(s) once more to display updated list to the admin
-    $InstalledSoftware = Find-InstalledSoftware $name
 }
 Function Install-Corretto() {
     param (
@@ -243,7 +246,7 @@ if ($RequestedAction -eq 'Update') {
         if ($InstalledCpp) {
             if (($Architecture -eq 'x86') -or ($Architecture -eq 'x64')) {
                 foreach ($cpp in $InstalledCpp) {
-                    if (($cpp.displayversion -ge $CPP_MINIMUM_VERSION) -and (($cpp.uninstallstring -match $Architecture) -or ($cpp.displayname -match $Architecture))) {
+                    if (([System.Version]$cpp.displayversion -ge $CPP_MINIMUM_VERSION) -and (($cpp.uninstallstring -match $Architecture) -or ($cpp.displayname -match $Architecture))) {
                         # We found a version greater or equal to the minimum version, matching the architecture requested
                         write-host 'C++ prerequisite already met.'
                         $CppPrerequisiteMet = $true
@@ -254,9 +257,9 @@ if ($RequestedAction -eq 'Update') {
                 $x86PrerequisiteMet = $false
                 $x64PrerequisiteMet = $false
                 foreach ($cpp in $InstalledCpp) {
-                    if (($cpp.displayversion -ge $CPP_MINIMUM_VERSION) -and (($cpp.uninstallstring -match 'x86') -or ($cpp.displayname -match 'x86'))) {
+                    if (([System.Version]$cpp.displayversion -ge $CPP_MINIMUM_VERSION) -and (($cpp.uninstallstring -match 'x86') -or ($cpp.displayname -match 'x86'))) {
                         $x86PrerequisiteMet = $true
-                    } elseif (($cpp.displayversion -ge $CPP_MINIMUM_VERSION) -and (($cpp.uninstallstring -match 'x64') -or ($cpp.displayname -match 'x64'))) {
+                    } elseif (([System.Version]$cpp.displayversion -ge $CPP_MINIMUM_VERSION) -and (($cpp.uninstallstring -match 'x64') -or ($cpp.displayname -match 'x64'))) {
                         $x64PrerequisiteMet = $true
                     }
                     if ($x86PrerequisiteMet -and $x64PrerequisiteMet) {
